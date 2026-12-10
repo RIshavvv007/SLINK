@@ -1,39 +1,59 @@
 
 from flask import Flask, request, jsonify, redirect, render_template
-import sqlite3
+import os
+import psycopg
 import random
 import string
 from urllib.parse import urlparse
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 app = Flask(__name__)
 
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# Step 1: Initialize database
+
+# Database connection
+def get_db_connection():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not configured")
+
+    return psycopg.connect(DATABASE_URL)
+
+
+# Initialize database
 def init_db():
-    conn = sqlite3.connect("urls.db")
-    cursor = conn.cursor()
+    conn = get_db_connection()
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS urls (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            original_url TEXT NOT NULL,
-            short_code TEXT NOT NULL UNIQUE
-        )
-    """)
+    try:
+        cursor = conn.cursor()
 
-    conn.commit()
-    conn.close()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS urls (
+                id SERIAL PRIMARY KEY,
+                original_url TEXT NOT NULL,
+                short_code TEXT NOT NULL UNIQUE
+            )
+        """)
+
+        conn.commit()
+        cursor.close()
+
+    finally:
+        conn.close()
 
 
-# Short code generation code
+# Generate short code
 def generate_short_code(length=6):
     characters = string.ascii_letters + string.digits
     return ''.join(random.choices(characters, k=length))
 
 
-# Save URL code
+# Save URL
 def save_url(original_url):
-    conn = sqlite3.connect("urls.db")
+    conn = get_db_connection()
 
     try:
         cursor = conn.cursor()
@@ -42,7 +62,7 @@ def save_url(original_url):
             short_code = generate_short_code()
 
             cursor.execute(
-                "SELECT id FROM urls WHERE short_code = ?",
+                "SELECT id FROM urls WHERE short_code = %s",
                 (short_code,)
             )
 
@@ -50,11 +70,13 @@ def save_url(original_url):
                 break
 
         cursor.execute(
-            "INSERT INTO urls (original_url, short_code) VALUES (?, ?)",
+            "INSERT INTO urls (original_url, short_code) VALUES (%s, %s)",
             (original_url, short_code)
         )
 
         conn.commit()
+        cursor.close()
+
         return short_code
 
     finally:
@@ -65,7 +87,6 @@ def save_url(original_url):
 @app.route("/shorten", methods=["POST"])
 def shorten_url():
     data = request.get_json(silent=True) or {}
-
     original_url = data.get("url")
 
     if isinstance(original_url, str):
@@ -83,7 +104,9 @@ def shorten_url():
         return jsonify({"error": "URL cannot contain spaces"}), 400
 
     if parsed_url.scheme not in ["http", "https"]:
-        return jsonify({"error": "URL must start with http:// or https://"}), 400
+        return jsonify({
+            "error": "URL must start with http:// or https://"
+        }), 400
 
     if not parsed_url.hostname:
         return jsonify({"error": "Invalid URL"}), 400
@@ -96,34 +119,46 @@ def shorten_url():
     })
 
 
-# Redirect URL route
+# Redirect route
 @app.route("/<short_code>")
 def redirect_url(short_code):
-    conn = sqlite3.connect("urls.db")
-    cursor = conn.cursor()
+    conn = get_db_connection()
 
-    cursor.execute(
-        "SELECT original_url FROM urls WHERE short_code = ?",
-        (short_code,)
-    )
+    try:
+        cursor = conn.cursor()
 
-    result = cursor.fetchone()
-    conn.close()
+        cursor.execute(
+            "SELECT original_url FROM urls WHERE short_code = %s",
+            (short_code,)
+        )
+
+        result = cursor.fetchone()
+        cursor.close()
+
+    finally:
+        conn.close()
 
     if result:
         return redirect(result[0])
 
     return "Short URL not found!", 404
-# Stats route
+
+
+# Statistics route
 @app.route("/stats")
 def stats():
-    conn = sqlite3.connect("urls.db")
-    cursor = conn.cursor()
+    conn = get_db_connection()
 
-    cursor.execute("SELECT COUNT(*) FROM urls")
-    total_urls = cursor.fetchone()[0]
+    try:
+        cursor = conn.cursor()
 
-    conn.close()
+        cursor.execute("SELECT COUNT(*) FROM urls")
+        total_urls = cursor.fetchone()[0]
+
+        cursor.close()
+
+    finally:
+        conn.close()
 
     return jsonify({
         "total_urls": total_urls
@@ -136,8 +171,9 @@ def home():
     return render_template("index.html")
 
 
-# Initialize the database
+# Initialize database
 init_db()
+
 
 if __name__ == "__main__":
     app.run(debug=True)
