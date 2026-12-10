@@ -1,0 +1,106 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SLINK | Short links, better connections.</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <!-- Navigation Bar -->
+    <header>
+      <nav>
+    <h2><span class="logo-icon">»</span> SLINK</h2>
+</nav>
+    </header>
+
+    <!-- Main Content -->
+    <main>
+
+        <!-- Hero Section -->
+        <section class="hero">
+
+            <h1>Short links, better connections.</h1>
+
+            <p>
+                Make your long URLs short, simple and easy to share.
+            </p>
+
+        </section>
+
+        <!-- URL Shortener Section -->
+        <section class="shortener">
+
+            <form id="shorten-form">
+
+                <input
+                    type="url"
+                    id="url-input"
+                    placeholder="Paste your long URL here..."
+                    required
+                >
+
+                <button type="submit">Shorten Link</button>
+
+            </form>
+
+<div id="result"></div>
+
+        </section>
+
+    </main>
+
+<script>
+    const form = document.getElementById("shorten-form");
+    const urlInput = document.getElementById("url-input");
+    const result = document.getElementById("result");
+
+    form.addEventListener("submit", async function(event) {
+        event.preventDefault();
+
+        const enteredURL = urlInput.value.trim();
+
+        result.textContent = "Shortening your link...";
+
+        try {
+            const response = await fetch("/shorten", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    url: enteredURL
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Something went wrong");
+            }
+
+            result.innerHTML = `
+                <p>Your shortened link:</p>
+                <a href="${data.short_url}" target="_blank">
+                    ${data.short_url}
+                </a>
+                <button id="copy-button" type="button">Copy</button>
+            `;
+
+            document.getElementById("copy-button")
+                .addEventListener("click", async function() {
+                    await navigator.clipboard.writeText(data.short_url);
+                    this.textContent = "Copied!";
+                });
+
+        } catch (error) {
+            result.textContent = error.message;
+        }
+    });
+</script>
+
+</body>
+</html>

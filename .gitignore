@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Database
+*.db
+
+# Editor / IDE
+.vs/
+.vscode/
+
+# Environment variables / secrets
+.env
